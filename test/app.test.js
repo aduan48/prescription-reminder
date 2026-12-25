@@ -30,7 +30,8 @@ test("local time follows daylight saving", () => {
 
 function setup() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  for (const file of ["0001_init", "0002_chinese_names"])
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   const prepare = (sql, args = []) => ({
     bind: (...a) => prepare(sql, a),
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -48,10 +49,10 @@ const cookieOf = res => res.headers.get("Set-Cookie").split(";")[0];
 
 test("nothing is visible or changeable without signing in", async () => {
   const { sqlite, env, call, signIn, block } = setup();
-  sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1)");
+  sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1, NULL)");
   for (const cookie of ["", "__Host-session=wrong"]) {
     assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
-    for (const path of ["/add", "/remove/1", "/take", "/subscribe", "/timezone"])
+    for (const path of ["/add", "/remove/1", "/take", "/subscribe", "/timezone", "/language"])
       assert.equal((await call(path, { body: "x", cookie })).status, 401);
   }
   const bad = await signIn("nope");
@@ -76,8 +77,8 @@ afterEach(() => globalThis.fetch = realFetch);
 test("due doses push until one photo covers all of them", async () => {
   const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
   const now = localNow("America/New_York", new Date(Date.now() - 60_000)).toISOString();
-  sqlite.prepare("INSERT INTO meds VALUES (1, '<b>A', ?, '2026-01-01T00:00', 1)").run(now.slice(11, 16));
-  sqlite.prepare("INSERT INTO meds VALUES (2, 'C', ?, '2026-01-01T00:00', 1)").run(now.slice(11, 16));
+  sqlite.prepare("INSERT INTO meds VALUES (1, '<b>A', ?, '2026-01-01T00:00', 1, NULL)").run(now.slice(11, 16));
+  sqlite.prepare("INSERT INTO meds VALUES (2, 'C', ?, '2026-01-01T00:00', 1, NULL)").run(now.slice(11, 16));
   assert.equal((await call("/subscribe", { body: "http://insecure.example", cookie })).status, 400);
   await call("/subscribe", { body: "https://push.example/abc", cookie });
 
@@ -116,4 +117,16 @@ test("adding checks its input", async () => {
   const add = async (name, time) => (await call("/add", { cookie, body: new URLSearchParams({ name, time }) })).status;
   assert.deepEqual([await add("B", "99:99"), await add(" ", "09:30"), await add("B", "09:30")], [400, 400, 303]);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM meds").get().n, 1);
+});
+
+test("Chinese mode uses the Chinese name when there is one", async () => {
+  const { sqlite, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
+  sqlite.exec("INSERT INTO meds VALUES (1, 'Iron', '08:00', '2026-01-01T00:00', 1, '铁剂'), (2, 'Zinc', '08:00', '2026-01-01T00:00', 1, NULL)");
+  const page = async () => (await call("/", { cookie })).text();
+  const pick = async lang => (await call("/language", { cookie, body: new URLSearchParams({ lang }) })).status;
+  assert.match(await page(), /lang="en"[^]*Iron[^]*Last 7 days/);
+  assert.deepEqual([await pick("fr"), await pick("zh")], [400, 303]);
+  const chinese = await page();
+  assert.match(chinese, /lang="zh-CN"[^]*铁剂[^]*最近 7 天/);
+  assert.match(chinese, /Zinc/);
 });

@@ -28,18 +28,19 @@ const remember = session => ({
 });
 
 async function load(db) {
-  const tz = await db.prepare("SELECT value FROM config WHERE name = 'tz'").first("value") ?? "America/New_York";
-  const { results: meds } = await db.prepare("SELECT id, name, time, created FROM meds WHERE active ORDER BY time, id").all();
+  const { results: saved } = await db.prepare("SELECT name, value FROM config WHERE name IN ('tz', 'lang')").all();
+  const { tz = "America/New_York", lang = "en" } = Object.fromEntries(saved.map(c => [c.name, c.value]));
+  const { results: meds } = await db.prepare("SELECT id, name, zh, time, created FROM meds WHERE active ORDER BY time, id").all();
   const { results: doses } = await db.prepare("SELECT med, day FROM doses WHERE day >= date('now', '-9 days')").all();
-  return { tz, meds, taken: new Set(doses.map(d => `${d.med}/${d.day}`)), now: localNow(tz) };
+  return { tz, lang, meds, taken: new Set(doses.map(d => `${d.med}/${d.day}`)), now: localNow(tz) };
 }
 
 async function login(request, env, session) {
   const { success } = await env.LOGIN_LIMIT.limit({ key: "login" });
-  if (!success) return html(loginPage("Too many tries. Wait a minute."), 429);
+  if (!success) return html(loginPage("Too many tries. Wait a minute. 尝试次数过多，请稍等一分钟。"), 429);
   const password = (await request.formData()).get("password");
   if (typeof password !== "string" || !password || await sessionFor(password) !== session)
-    return html(loginPage("Wrong password."), 401);
+    return html(loginPage("Wrong password. 密码错误。"), 401);
   return home(remember(session));
 }
 
@@ -69,6 +70,12 @@ async function post(request, env, path, origin) {
     const insert = db.prepare("INSERT OR IGNORE INTO doses VALUES (?, ?, ?)");
     await db.batch(done.map(d => insert.bind(d.med.id, d.day, now.toISOString().slice(0, 19))));
     return text("Saved");
+  }
+  if (action === "language") {
+    const lang = (await request.formData()).get("lang");
+    if (lang !== "en" && lang !== "zh") return text("Unknown language", 400);
+    await db.prepare("INSERT OR REPLACE INTO config VALUES ('lang', ?)").bind(lang).run();
+    return home();
   }
   if (action === "timezone") {
     const tz = await request.text();
