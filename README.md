@@ -15,7 +15,9 @@ Runs on Cloudflare's free plan.
 
 ## Good to know
 
-- Alerts come every minute for 15 minutes, then every 5. After 4 hours the dose is marked missed.
+- Alerts come every 15 seconds for 10 minutes, then every minute, until the photo. After 4 hours the dose is marked missed.
+- With several drops due, tap each one as you use it. Drops for the same eye unlock after 2 minutes, with a chime and alerts.
+- `public/alarm.m4a` is the same chime, for use as a Clock alarm sound.
 - Add or edit medications and their times under "My medications". You cannot change one while it is due.
 - Silent mode and Focus can mute the alerts.
 - Cloudflare stores the medication list and dose history. Photos are never saved or uploaded.

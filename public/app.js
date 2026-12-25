@@ -22,9 +22,51 @@ async function send(path, body) {
 // Photos are never kept. Earlier versions stored them on the phone, so clear those out.
 indexedDB.deleteDatabase("photos");
 
-document.querySelectorAll("[data-doses]").forEach(b => b.onclick = () => {
-  target = b.dataset.doses; busy = true; cam.value = ""; cam.click();
-});
+// Silence for the two-minute wait, then the chime. One file, because a locked iPhone
+// lets sound that is already playing continue but not a new one start.
+const sound = new Audio();
+if ($("[data-use]")) fetch("/wait.m4a").then(r => r.blob())
+  .then(file => sound.src = URL.createObjectURL(file)).catch(() => {}); // the notification still comes
+
+/** Reloading would stop the sound, so swap in just the parts that change. */
+async function refresh() {
+  if (sound.paused) return location.reload();
+  const page = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html");
+  if (!page.querySelector("#drops")) return location.reload();
+  for (const part of [".home", "#drops"]) $(part).replaceWith(page.querySelector(part));
+  countDown();
+}
+
+function countDown() {
+  document.querySelectorAll("[data-wait]").forEach(label => {
+    label.end ??= Date.now() + Number(label.dataset.wait);
+    const left = Math.ceil((label.end - Date.now()) / 1000);
+    label.textContent = left > 0
+      ? `${label.dataset.label} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : label.dataset.ready;
+    if (left <= 0) { label.closest("button").disabled = false; label.removeAttribute("data-wait"); }
+  });
+}
+countDown();
+setInterval(countDown, 1000);
+
+document.onclick = async event => {
+  const photo = event.target.closest("[data-doses]"), drop = event.target.closest("[data-use]");
+  if (photo) { target = photo.dataset.doses; busy = true; cam.value = ""; cam.click(); }
+  if (!drop || busy) return;
+  const undo = drop.getAttribute("aria-pressed") === "true";
+  if (undo && !confirm(drop.dataset.undo)) return;
+  busy = true;
+  // Sound may only start inside the tap itself, so before anything is awaited.
+  if (!undo && document.querySelectorAll("[data-use][aria-pressed=false]").length > 1) {
+    sound.currentTime = 0;
+    sound.play().catch(() => {});
+  } else sound.pause();
+  try {
+    await send(undo ? "/undo" : "/use", drop.dataset.use);
+    await refresh();
+  } catch (e) { sound.pause(); msg.textContent = T.notSaved + e.message; }
+  busy = false;
+};
 cam.oncancel = () => busy = false;
 cam.onchange = async () => {
   msg.textContent = T.saving;
@@ -54,7 +96,7 @@ document.querySelectorAll(".editor").forEach(form => {
 
 async function setUpNotifications() {
   if (!("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.onmessage = () => { if (!busy) location.reload(); };
+  navigator.serviceWorker.onmessage = () => { if (!busy) refresh(); };
   await navigator.serviceWorker.register("/sw.js");
   const reg = await navigator.serviceWorker.ready;
   if (!reg.pushManager) {
@@ -80,5 +122,5 @@ if (tz !== document.body.dataset.tz)
   send("/timezone", tz).then(() => location.reload(), e => msg.textContent = T.notSaved + e.message);
 
 setInterval(() => {
-  if (!busy && !$("details[open]")) location.reload();
+  if (!busy && !$("details[open]")) refresh().catch(() => {}); // offline: try again next time
 }, 30000);

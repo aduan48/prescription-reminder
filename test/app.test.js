@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, test } from "node:test";
-import { dueDoses, localNow, shouldNag } from "../src/schedule.js";
+import { dueDoses, lateness, localNow, waitLeft } from "../src/schedule.js";
 import worker from "../src/worker.js";
 
 const at = s => new Date(s + "Z");
@@ -18,9 +18,14 @@ test("a dose is due for four hours, past midnight, and not before it was added",
   assert.deepEqual(days(med("08:00"), "2026-01-05T08:01", ["1/2026-01-05"]), []);
 });
 
-test("nags every minute, then every five", () => {
-  const nags = t => shouldNag(dueDoses([med("08:00")], new Set(), at("2026-01-05T" + t)), at("2026-01-05T" + t));
-  assert.deepEqual(["07:59", "08:01", "08:16", "08:20"].map(nags), [false, true, false, true]);
+test("only drops in the same eye wait for each other", () => {
+  const now = at("2026-01-05T08:01"), day = "2026-01-05";
+  const dose = (id, name, zh) => ({ med: { ...med("08:00"), id, name, zh }, day });
+  const doses = [dose(1, "A, RIGHT eye"), dose(2, "B, right eye"), dose(3, "C, LEFT eye"), dose(4, "D"), dose(5, "E", "左眼")];
+  const used = new Map([["1/2026-01-05", now - 30_000]]);
+  assert.deepEqual(doses.slice(1).map(d => waitLeft(d.med, doses, used, now)), [90_000, 0, 90_000, 0]);
+  assert.equal(lateness(doses, used, now), -90_000);
+  assert.equal(lateness(doses, new Map(), now), 60_000);
 });
 
 test("local time follows daylight saving", () => {
@@ -30,7 +35,7 @@ test("local time follows daylight saving", () => {
 
 function setup() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const file of ["0001_init", "0002_chinese_names"])
+  for (const file of ["0001_init", "0002_chinese_names", "0003_used"])
     sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   const prepare = (sql, args = []) => ({
     bind: (...a) => prepare(sql, a),
@@ -52,7 +57,7 @@ test("nothing is visible or changeable without signing in", async () => {
   sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1, NULL)");
   for (const cookie of ["", "__Host-session=wrong"]) {
     assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
-    for (const path of ["/save", "/delete", "/take", "/subscribe", "/timezone", "/language"])
+    for (const path of ["/save", "/delete", "/take", "/use", "/undo", "/subscribe", "/timezone", "/language"])
       assert.equal((await call(path, { body: "x", cookie })).status, 401);
   }
   const bad = await signIn("nope");
@@ -71,8 +76,8 @@ test("nothing is visible or changeable without signing in", async () => {
   assert.equal((await call("/")).status, 500);
 });
 
-const realFetch = globalThis.fetch;
-afterEach(() => globalThis.fetch = realFetch);
+const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
+afterEach(() => Object.assign(globalThis, { fetch: realFetch, setTimeout: realTimeout }));
 
 test("due doses push until one photo covers all of them", async () => {
   const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
@@ -85,8 +90,9 @@ test("due doses push until one photo covers all of them", async () => {
   const sent = [];
   let status = 201;
   globalThis.fetch = async (url, init) => { sent.push({ url, ...init }); return new Response(null, { status }); };
+  globalThis.setTimeout = run => realTimeout(run, 0);
   await worker.scheduled({}, env);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 4, "four alerts a minute");
   assert.equal(sent[0].body, undefined);
   const [, jwt, k] = sent[0].headers.Authorization.match(/^vapid t=(.+), k=(.+)$/);
   const [head, claims, signature] = jwt.split("."), raw = s => Buffer.from(s, "base64url");
@@ -103,11 +109,24 @@ test("due doses push until one photo covers all of them", async () => {
   assert.equal(await take(`1/${day}`), 200);
   assert.equal((await call("/delete", { body: new URLSearchParams({ old: "C" }), cookie })).status, 409);
   sqlite.exec("DELETE FROM doses");
+  const post = async (path, body) => (await call(path, { body, cookie })).status;
+  assert.equal(await take(`1/${day},2/${day}`), 409, "each drop must be ticked first");
+  assert.equal(await post("/use", "9/2020-01-01"), 409);
+  assert.equal(await post("/use", `1/${day}`), 200);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 4, "quiet while waiting between drops");
+  assert.match(await (await call("/", { cookie })).text(), /data-wait="1\d{5}"/);
+  sqlite.exec("UPDATE used SET at = at - 125000");
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 8, "alerts again once the wait is over");
+  assert.equal(await post("/undo", `1/${day}`), 200);
+  assert.equal(await post("/use", `1/${day}`), 200);
+  assert.equal(await post("/use", `2/${day}`), 200);
   assert.equal(await take(`1/${day},2/${day}`), 200);
   await worker.scheduled({}, env);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 8);
 
-  sqlite.exec("DELETE FROM doses");
+  sqlite.exec("DELETE FROM doses; DELETE FROM used");
   status = 410;
   await worker.scheduled({}, env);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM subs").get().n, 0);

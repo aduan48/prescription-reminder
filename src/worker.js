@@ -1,11 +1,12 @@
 import { homePage, loginPage } from "./page.js";
 import { sendPush, vapid } from "./push.js";
-import { dueDoses, localNow, shouldNag } from "./schedule.js";
+import { dueDoses, keyOf, lateness, localNow } from "./schedule.js";
 
+const ROUND = 15_000, BARRAGE = 10 * 60_000; // an alert every round for ten minutes, then one a minute
 const COOKIE = "__Host-session";
 const HEADERS = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": "default-src 'self'; media-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex",
@@ -32,7 +33,8 @@ async function load(db) {
   const { tz = "America/New_York", lang = "en" } = Object.fromEntries(saved.map(c => [c.name, c.value]));
   const { results: meds } = await db.prepare("SELECT id, name, zh, time, created FROM meds WHERE active ORDER BY time, id").all();
   const { results: doses } = await db.prepare("SELECT med, day FROM doses WHERE day >= date('now', '-9 days')").all();
-  return { tz, lang, meds, taken: new Set(doses.map(d => `${d.med}/${d.day}`)), now: localNow(tz) };
+  const { results: used } = await db.prepare("SELECT med, day, at FROM used WHERE day >= date('now', '-3 days')").all();
+  return { tz, lang, meds, used: new Map(used.map(u => [`${u.med}/${u.day}`, u.at])), taken: new Set(doses.map(d => `${d.med}/${d.day}`)), now: localNow(tz) };
 }
 
 async function login(request, env, session) {
@@ -77,11 +79,21 @@ async function post(request, env, path, origin) {
     ]);
     return text("Saved");
   }
+  if (action === "use" || action === "undo") {
+    const { meds, taken, now } = await load(db), key = await request.text();
+    const dose = dueDoses(meds, taken, now).find(d => keyOf(d) === key);
+    if (!dose) return text("This is not due now. 现在不需要用这个药。", 409);
+    await (action === "use"
+      ? db.prepare("INSERT OR IGNORE INTO used VALUES (?, ?, ?)").bind(dose.med.id, dose.day, now.getTime())
+      : db.prepare("DELETE FROM used WHERE med = ? AND day = ?").bind(dose.med.id, dose.day)).run();
+    return text("Saved");
+  }
   if (action === "take") {
-    const { meds, taken, now } = await load(db), doses = dueDoses(meds, taken, now);
+    const { meds, taken, used, now } = await load(db), doses = dueDoses(meds, taken, now);
     // Only what the page listed, so a dose that came due since then still nags.
-    const listed = (await request.text()).split(","), done = doses.filter(d => listed.includes(`${d.med.id}/${d.day}`));
+    const listed = (await request.text()).split(","), done = doses.filter(d => listed.includes(keyOf(d)));
     if (!done.length) return text("Nothing here is due", 409);
+    if (done.length > 1 && !done.every(d => used.has(keyOf(d)))) return text("Tap each drop first. 请先逐个点选。", 409);
     // shortcut: trusts the page that a photo was taken, add image recognition if you cheat
     const insert = db.prepare("INSERT OR IGNORE INTO doses VALUES (?, ?, ?)");
     await db.batch(done.map(d => insert.bind(d.med.id, d.day, now.toISOString().slice(0, 19))));
@@ -125,17 +137,27 @@ export default {
   },
 
   async scheduled(event, env) {
-    const { meds, taken, now } = await load(env.DB);
-    if (!shouldNag(dueDoses(meds, taken, now), now)) return;
-    const { results: subs } = await env.DB.prepare("SELECT endpoint, origin FROM subs").all();
-    const keys = await vapid(env.DB);
-    await Promise.all(subs.map(async sub => {
-      try {
-        const res = await sendPush(sub, keys);
-        if (res.status === 404 || res.status === 410)
-          await env.DB.prepare("DELETE FROM subs WHERE endpoint = ?").bind(sub.endpoint).run();
-        else if (!res.ok) console.error("push refused", res.status, await res.text());
-      } catch (e) { console.error("push failed", e.message); }
-    }));
+    // Cron runs once a minute, so stay awake inside that minute to alert more often.
+    for (let round = 0; round < 60_000 / ROUND; round++) {
+      if (round) await new Promise(done => setTimeout(done, ROUND));
+      const { meds, taken, used, now } = await load(env.DB), doses = dueDoses(meds, taken, now);
+      if (!doses.length) return;
+      const late = lateness(doses, used, now);
+      if (late >= BARRAGE && round) return;
+      if (late >= 0) await alertAll(env);
+    }
   },
 };
+
+async function alertAll(env) {
+  const { results: subs } = await env.DB.prepare("SELECT endpoint, origin FROM subs").all();
+  const keys = await vapid(env.DB);
+  await Promise.all(subs.map(async sub => {
+    try {
+      const res = await sendPush(sub, keys);
+      if (res.status === 404 || res.status === 410)
+        await env.DB.prepare("DELETE FROM subs WHERE endpoint = ?").bind(sub.endpoint).run();
+      else if (!res.ok) console.error("push refused", res.status, await res.text());
+    } catch (e) { console.error("push failed", e.message); }
+  }));
+}

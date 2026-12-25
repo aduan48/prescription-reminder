@@ -21,9 +21,22 @@ export const dueDoses = (meds, taken, now) =>
   meds.flatMap(med => [dayOf(now, 1), dayOf(now)]
     .filter(day => status(med, day, now, taken) === "due").map(day => ({ med, day })));
 
-/** Every minute for 15 minutes, then every 5. */
-export function shouldNag(doses, now) {
-  if (!doses.length) return false;
-  const late = Math.floor((now - Math.max(...doses.map(d => dueAt(d.med, d.day)))) / MINUTE);
-  return late < 15 || late % 5 === 0;
+export const keyOf = dose => `${dose.med.id}/${dose.day}`;
+const WAIT = 2 * MINUTE; // between drops; public/wait.m4a is silent for the same time, so change both
+const readyAt = (dose, used) => (used.get(keyOf(dose)) ?? -Infinity) + WAIT;
+
+/** "left", "right", or null when the name does not say, which counts as the same eye as any other. */
+function eyeOf(med) {
+  const name = `${med.name} ${med.zh ?? ""}`, left = /\bleft\b|左/i.test(name), right = /\bright\b|右/i.test(name);
+  return left === right ? null : left ? "left" : "right";
 }
+
+/** Milliseconds until this med can follow the drops already used in the same eye. */
+export function waitLeft(med, doses, used, now) {
+  const eye = eyeOf(med), same = doses.filter(d => !eye || !eyeOf(d.med) || eyeOf(d.med) === eye);
+  return Math.max(0, ...same.map(d => readyAt(d, used) - now));
+}
+
+/** Milliseconds since the user should have acted; negative while waiting between drops. */
+export const lateness = (doses, used, now) =>
+  now - Math.max(...doses.map(d => Math.max(dueAt(d.med, d.day), readyAt(d, used))));
