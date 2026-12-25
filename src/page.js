@@ -6,13 +6,13 @@ const TEXT = {
   en: {
     takeAll: "Take all of these", photo: "Take photo", done: "Nothing due", next: "Next", notify: "Turn on notifications",
     history: "Last 7 days", meds: "My medications", name: "Name", zhName: "Chinese name (optional)", time: "Time", addTime: "+ Add a time",
-    addMed: "+ Add medication", edit: "Edit", save: "Save", close: "Close", remove: "Delete", viewPhoto: "taken, view photo", other: "中文", otherLang: "zh",
+    addMed: "+ Add medication", edit: "Edit", save: "Save", remove: "Delete", other: "中文", otherLang: "zh",
     status: { taken: "taken", none: "none", later: "later", due: "due", missed: "missed" },
   },
   zh: {
     takeAll: "请使用以下全部药物", photo: "拍照", done: "现在没有要用的药", next: "下次", notify: "开启通知",
     history: "最近 7 天", meds: "我的药物", name: "药名", zhName: "中文名（可不填）", time: "时间", addTime: "+ 添加时间",
-    addMed: "+ 添加药物", edit: "编辑", save: "保存", close: "关闭", remove: "删除", viewPhoto: "已用药，查看照片", other: "English", otherLang: "en",
+    addMed: "+ 添加药物", edit: "编辑", save: "保存", remove: "删除", other: "English", otherLang: "en",
     status: { taken: "已用药", none: "无", later: "未到时间", due: "该用药了", missed: "漏用" },
   },
 };
@@ -49,9 +49,7 @@ export function homePage({ meds, taken, now, tz, lang, publicKey }) {
   const history = slots.map(([time, group]) => `<tr><th scope="row">${time}</th>${days.map(day => {
     const all = group.map(med => status(med, day, now, taken));
     const s = ["due", "missed", "later", "taken", "none"].find(x => all.includes(x));
-    return `<td>${s === "taken"
-      ? `<button data-photo="${group[all.indexOf("taken")].id}/${day}" aria-label="${t.viewPhoto}">✓</button>`
-      : `<span class="${s}" role="img" aria-label="${t.status[s]}">${MARKS[s]}</span>`}</td>`;
+    return `<td><span class="${s}" role="img" aria-label="${t.status[s]}">${MARKS[s]}</span></td>`;
   }).join("")}</tr>`).join("");
 
   const editor = group => {
@@ -79,6 +77,5 @@ ${top}
 <details><summary>${t.meds}</summary>${manage}
 <details class="med new"><summary>${t.addMed}</summary>${editor([])}</details></details>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
-<dialog><img alt=""><form method="dialog"><button class="main">${t.close}</button></form></dialog>
 <script src="/app.js"></script>`, lang, `data-tz="${escape(tz)}" data-key="${publicKey}"`);
 }

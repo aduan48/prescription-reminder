@@ -1,10 +1,10 @@
 const $ = s => document.querySelector(s);
-const cam = $("#cam"), msg = $("#msg"), dialog = $("dialog"), notify = $("#notify");
+const cam = $("#cam"), msg = $("#msg"), notify = $("#notify");
 const T = document.documentElement.lang === "zh-CN" ? {
-  saving: "正在保存…", notSaved: "未保存：", noPhoto: "照片在拍摄它的设备上。", icon: "要在 iPhone 上接收通知，请从主屏幕图标打开。",
+  saving: "正在保存…", notSaved: "未保存：", icon: "要在 iPhone 上接收通知，请从主屏幕图标打开。",
   on: "用药提醒已开启", off: "通知未开启：",
 } : {
-  saving: "Saving…", notSaved: "Not saved: ", noPhoto: "That photo is on the device that took it.",
+  saving: "Saving…", notSaved: "Not saved: ",
   icon: "For notifications on iPhone, open this from its Home Screen icon.",
   on: "Medication reminders are on", off: "Notifications are off: ",
 };
@@ -15,22 +15,8 @@ async function send(path, body) {
   if (!res.ok) throw Error(await res.text());
 }
 
-// Photos never leave this device: they live in the browser's own database.
-async function photos(mode, run) {
-  const db = await new Promise((ok, fail) => {
-    const open = indexedDB.open("photos", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("photos");
-    open.onsuccess = () => ok(open.result);
-    open.onerror = () => fail(open.error);
-  });
-  try {
-    return await new Promise((ok, fail) => {
-      const tx = db.transaction("photos", mode), req = run(tx.objectStore("photos"));
-      tx.oncomplete = () => ok(req.result);
-      tx.onerror = tx.onabort = () => fail(tx.error);
-    });
-  } finally { db.close(); }
-}
+// Photos are never kept. Earlier versions stored them on the phone, so clear those out.
+indexedDB.deleteDatabase("photos");
 
 document.querySelectorAll("[data-doses]").forEach(b => b.onclick = () => {
   target = b.dataset.doses; busy = true; cam.value = ""; cam.click();
@@ -39,24 +25,10 @@ cam.oncancel = () => busy = false;
 cam.onchange = async () => {
   msg.textContent = T.saving;
   try {
-    const img = await createImageBitmap(cam.files[0]);
-    const c = document.createElement("canvas"), k = Math.min(1, 1000 / Math.max(img.width, img.height));
-    c.width = img.width * k; c.height = img.height * k;
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    const photo = await (await new Promise(r => c.toBlob(r, "image/jpeg", .8))).arrayBuffer();
-    await photos("readwrite", s => target.split(",").map(dose => s.put(photo, dose))[0]);
     await send("/take", target);
     location.reload();
   } catch (e) { msg.textContent = T.notSaved + e.message; busy = false; }
 };
-
-document.querySelectorAll("[data-photo]").forEach(b => b.onclick = async () => {
-  const photo = await photos("readonly", s => s.get(b.dataset.photo));
-  if (!photo) { msg.textContent = T.noPhoto; return; }
-  $("dialog img").src = URL.createObjectURL(new Blob([photo], { type: "image/jpeg" }));
-  dialog.showModal();
-});
-dialog.onclose = () => URL.revokeObjectURL($("dialog img").src);
 
 document.querySelectorAll(".editor").forEach(form => {
   const submit = async path => {
@@ -97,12 +69,11 @@ async function setUpNotifications() {
   };
 }
 setUpNotifications().catch(e => msg.textContent = T.off + e.message);
-navigator.storage?.persist?.();
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 if (tz !== document.body.dataset.tz)
   send("/timezone", tz).then(() => location.reload(), e => msg.textContent = T.notSaved + e.message);
 
 setInterval(() => {
-  if (!busy && !dialog.open && !$("details[open]")) location.reload();
+  if (!busy && !$("details[open]")) location.reload();
 }, 30000);
