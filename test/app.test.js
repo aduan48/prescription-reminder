@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, test } from "node:test";
-import { dueDoses, lateness, localNow, waitLeft } from "../src/schedule.js";
+import { afterEach, mock, test } from "node:test";
+import { dueDoses, lateness, localNow, WAIT, waitLeft } from "../src/schedule.js";
 import worker from "../src/worker.js";
 
 const at = s => new Date(s + "Z");
@@ -77,7 +77,7 @@ test("nothing is visible or changeable without signing in", async () => {
 });
 
 const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
-afterEach(() => Object.assign(globalThis, { fetch: realFetch, setTimeout: realTimeout }));
+afterEach(() => { mock.timers.reset(); Object.assign(globalThis, { fetch: realFetch, setTimeout: realTimeout }); });
 
 test("due doses push until one photo covers all of them", async () => {
   const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
@@ -167,4 +167,42 @@ test("Chinese mode uses the Chinese name when there is one", async () => {
   const chinese = await page();
   assert.match(chinese, /lang="zh-CN"[^]*铁剂[^]*最近 7 天/);
   assert.match(chinese, /Zinc/);
+});
+
+test("waits: alerts every 15 seconds, quiet for two minutes after a drop, then again until the photo", async () => {
+  // A future day, because the database compares days with the real clock.
+  const start = Date.parse("2099-01-05T08:00:00-05:00"), seconds = () => (Date.now() - start) / 1000;
+  mock.timers.enable({ apis: ["Date"], now: start });
+  const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
+  sqlite.exec(`INSERT INTO meds VALUES (1, 'Test A, RIGHT eye', '08:00', '2026-01-01T00:00', 1, NULL),
+    (2, 'Test B, RIGHT eye', '08:00', '2026-01-01T00:00', 1, NULL); INSERT INTO subs VALUES ('https://push.example/abc', 'https://meds.example')`);
+  let alerts = [];
+  globalThis.fetch = async () => { alerts.push(seconds()); return new Response(null, { status: 201 }); };
+  globalThis.setTimeout = (run, ms) => { mock.timers.setTime(Date.now() + ms); return realTimeout(run, 0); };
+  const minute = async n => { mock.timers.setTime(start + n * 60_000); alerts = []; await worker.scheduled({}, env); return alerts; };
+  const post = async (path, body) => (await call(path, { body, cookie })).status;
+  const locked = async () => /data-use="2[^>]*disabled/.test(await (await call("/", { cookie })).text());
+  const A = "1/2099-01-05", B = "2/2099-01-05";
+
+  assert.deepEqual(await minute(-1), []);
+  assert.deepEqual(await minute(0), [0, 15, 30, 45]);
+  mock.timers.setTime(start + 70_000);
+  assert.equal(await post("/use", A), 200); // the wait runs from 1:10 to 3:10
+  assert.deepEqual(await minute(2), []);
+  mock.timers.setTime(start + 189_000);
+  assert.equal(await locked(), true, "still locked a second early");
+  assert.deepEqual(await minute(3), [195, 210, 225]);
+  assert.equal(await locked(), false);
+  assert.equal(await post("/take", `${A},${B}`), 409, "no photo until both are ticked");
+
+  assert.deepEqual(await minute(12), [720, 735, 750, 765], "every 15 seconds for the ten minutes to 13:10");
+  assert.deepEqual([await minute(13), await minute(14)], [[780], [840]], "then once a minute");
+  assert.equal(await post("/use", B), 200);
+  assert.equal(await post("/take", `${A},${B}`), 200);
+  assert.deepEqual(await minute(20), []);
+});
+
+test("the timer sound lasts for the wait plus 18 seconds of chime", () => {
+  const file = readFileSync(new URL("../public/wait.m4a", import.meta.url)), header = file.indexOf("mvhd");
+  assert.equal(Math.round(file.readUInt32BE(header + 20) / file.readUInt32BE(header + 16)), WAIT / 1000 + 18);
 });

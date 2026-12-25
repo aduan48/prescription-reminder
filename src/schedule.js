@@ -22,7 +22,7 @@ export const dueDoses = (meds, taken, now) =>
     .filter(day => status(med, day, now, taken) === "due").map(day => ({ med, day })));
 
 export const keyOf = dose => `${dose.med.id}/${dose.day}`;
-const WAIT = 2 * MINUTE; // between drops; public/wait.m4a is silent for the same time, so change both
+export const WAIT = 2 * MINUTE; // between drops; public/wait.m4a is silent for the same time, so change both
 const readyAt = (dose, used) => (used.get(keyOf(dose)) ?? -Infinity) + WAIT;
 
 /** "left", "right", or null when the name does not say, which counts as the same eye as any other. */
