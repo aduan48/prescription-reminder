@@ -17,8 +17,9 @@ export const loginPage = (error = "") => layout(`<h1>Meds</h1>
 
 export function homePage({ meds, taken, now, tz, publicKey }) {
   const doses = dueDoses(meds, taken, now), dueIds = new Set(doses.map(d => d.med.id));
-  const cards = doses.map(({ med, day }) => `<div class="due"><strong>${escape(med.name)}</strong>
-<small>Due ${med.time}</small><button data-dose="${med.id}/${day}">Take photo</button></div>`).join("");
+  const card = doses.length && `<div class="due"><strong>Take all of these</strong>
+<ul>${doses.map(({ med }) => `<li>${escape(med.name)} <small>Due ${med.time}</small></li>`).join("")}</ul>
+<button data-doses="${doses.map(d => `${d.med.id}/${d.day}`)}">Take one photo</button></div>`;
   const rows = meds.map(med => {
     const cells = [6, 5, 4, 3, 2, 1, 0].map(ago => {
       const day = dayOf(now, ago), s = status(med, day, now, taken);
@@ -34,7 +35,7 @@ export function homePage({ meds, taken, now, tz, publicKey }) {
   }).join("");
   return layout(`<div id="msg" role="status"></div>
 <button id="notify" hidden>Turn on notifications</button>
-${cards || "<p>Nothing due.</p>"}
+${card || "<p>Nothing due.</p>"}
 <h2>Last 7 days</h2>${rows || "<p>No medications yet.</p>"}
 <h2>Add medication</h2>
 <form class="add" method="post" action="/add">

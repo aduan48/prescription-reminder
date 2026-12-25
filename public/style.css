@@ -3,6 +3,8 @@ body { font: 17px system-ui; max-width: 28rem; margin: auto; padding: 1.5rem }
 h2 { font-size: 1rem; margin: 2.5rem 0 .75rem }
 button, input { font: inherit; padding: .75rem; border-radius: .6rem; border: 1px solid #8888; box-sizing: border-box }
 .due { border: 2px solid; border-radius: .8rem; padding: 1rem; margin-bottom: 1rem }
+.due ul { padding-left: 1.25rem }
+.due li { margin-top: .5rem }
 .due button, .login button, #notify { width: 100%; margin-top: .75rem; background: CanvasText; color: Canvas }
 .login input { width: 100% }
 .add { display: flex; flex-wrap: wrap; gap: .5rem }

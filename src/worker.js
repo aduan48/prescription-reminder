@@ -44,7 +44,7 @@ async function login(request, env, session) {
 }
 
 async function post(request, env, path, origin) {
-  const db = env.DB, [action, id, day] = path.slice(1).split("/");
+  const db = env.DB, [action, id] = path.slice(1).split("/");
   if (action === "add") {
     const form = await request.formData();
     const name = String(form.get("name") ?? "").trim(), time = String(form.get("time") ?? "");
@@ -62,9 +62,12 @@ async function post(request, env, path, origin) {
       await db.prepare("UPDATE meds SET active = 0 WHERE id = ?").bind(id ?? "").run();
       return home();
     }
-    if (!doses.some(d => String(d.med.id) === id && d.day === day)) return text("This dose is not due", 409);
+    // Only what the page listed, so a dose that came due since then still nags.
+    const listed = (await request.text()).split(","), done = doses.filter(d => listed.includes(`${d.med.id}/${d.day}`));
+    if (!done.length) return text("Nothing here is due", 409);
     // shortcut: trusts the page that a photo was taken, add image recognition if you cheat
-    await db.prepare("INSERT OR IGNORE INTO doses VALUES (?, ?, ?)").bind(id, day, now.toISOString().slice(0, 19)).run();
+    const insert = db.prepare("INSERT OR IGNORE INTO doses VALUES (?, ?, ?)");
+    await db.batch(done.map(d => insert.bind(d.med.id, d.day, now.toISOString().slice(0, 19))));
     return text("Saved");
   }
   if (action === "timezone") {

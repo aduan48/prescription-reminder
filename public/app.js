@@ -24,8 +24,8 @@ async function photos(mode, run) {
   } finally { db.close(); }
 }
 
-document.querySelectorAll("[data-dose]").forEach(b => b.onclick = () => {
-  target = b.dataset.dose; busy = true; cam.value = ""; cam.click();
+document.querySelectorAll("[data-doses]").forEach(b => b.onclick = () => {
+  target = b.dataset.doses; busy = true; cam.value = ""; cam.click();
 });
 cam.oncancel = () => busy = false;
 cam.onchange = async () => {
@@ -36,8 +36,8 @@ cam.onchange = async () => {
     c.width = img.width * k; c.height = img.height * k;
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     const photo = await (await new Promise(r => c.toBlob(r, "image/jpeg", .8))).arrayBuffer();
-    await photos("readwrite", s => s.put(photo, target));
-    await send("/take/" + target);
+    await photos("readwrite", s => target.split(",").map(dose => s.put(photo, dose))[0]);
+    await send("/take", target);
     location.reload();
   } catch (e) { msg.textContent = "Not saved: " + e.message; busy = false; }
 };

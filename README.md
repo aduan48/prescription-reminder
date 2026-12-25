@@ -1,6 +1,6 @@
 # Medication reminders
 
-A private web app for one person. It sends notifications until you take a photo of each dose.
+A private web app for one person. It sends notifications until you take one photo covering everything due.
 Runs on Cloudflare's free plan.
 
 ## Set up

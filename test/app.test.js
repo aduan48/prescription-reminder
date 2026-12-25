@@ -38,7 +38,7 @@ function setup() {
     first: async column => sqlite.prepare(sql).get(...args)?.[column] ?? null,
   });
   let allowed = true;
-  const env = { DB: { prepare }, PASSWORD: "test-password", LOGIN_LIMIT: { limit: async () => ({ success: allowed }) } };
+  const env = { DB: { prepare, batch: list => Promise.all(list.map(s => s.run())) }, PASSWORD: "test-password", LOGIN_LIMIT: { limit: async () => ({ success: allowed }) } };
   const call = (path, { body, cookie = "" } = {}) => worker.fetch(new Request("https://meds.example" + path,
     { method: body === undefined ? "GET" : "POST", body, headers: { Cookie: cookie } }), env);
   const signIn = async password => call("/login", { body: new URLSearchParams({ password }) });
@@ -51,7 +51,7 @@ test("nothing is visible or changeable without signing in", async () => {
   sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1)");
   for (const cookie of ["", "__Host-session=wrong"]) {
     assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
-    for (const path of ["/add", "/remove/1", "/take/1/2026-01-01", "/subscribe", "/timezone"])
+    for (const path of ["/add", "/remove/1", "/take", "/subscribe", "/timezone"])
       assert.equal((await call(path, { body: "x", cookie })).status, 401);
   }
   const bad = await signIn("nope");
@@ -73,10 +73,11 @@ test("nothing is visible or changeable without signing in", async () => {
 const realFetch = globalThis.fetch;
 afterEach(() => globalThis.fetch = realFetch);
 
-test("a due dose pushes until it is taken", async () => {
+test("due doses push until one photo covers all of them", async () => {
   const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
   const now = localNow("America/New_York", new Date(Date.now() - 60_000)).toISOString();
   sqlite.prepare("INSERT INTO meds VALUES (1, '<b>A', ?, '2026-01-01T00:00', 1)").run(now.slice(11, 16));
+  sqlite.prepare("INSERT INTO meds VALUES (2, 'C', ?, '2026-01-01T00:00', 1)").run(now.slice(11, 16));
   assert.equal((await call("/subscribe", { body: "http://insecure.example", cookie })).status, 400);
   await call("/subscribe", { body: "https://push.example/abc", cookie });
 
@@ -95,8 +96,12 @@ test("a due dose pushes until it is taken", async () => {
 
   assert.match(await (await call("/", { cookie })).text(), /&#60;b&#62;A/);
   assert.equal((await call("/remove/1", { body: "", cookie })).status, 409);
-  assert.equal((await call("/take/1/2020-01-01", { body: "", cookie })).status, 409);
-  assert.equal((await call(`/take/1/${now.slice(0, 10)}`, { body: "", cookie })).status, 200);
+  const day = now.slice(0, 10), take = async body => (await call("/take", { body, cookie })).status;
+  assert.equal(await take("1/2020-01-01"), 409);
+  assert.equal(await take(`1/${day}`), 200);
+  assert.equal((await call("/remove/2", { body: "", cookie })).status, 409);
+  sqlite.exec("DELETE FROM doses");
+  assert.equal(await take(`1/${day},2/${day}`), 200);
   await worker.scheduled({}, env);
   assert.equal(sent.length, 1);
 
