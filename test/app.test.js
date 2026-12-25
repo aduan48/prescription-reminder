@@ -52,7 +52,7 @@ test("nothing is visible or changeable without signing in", async () => {
   sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1, NULL)");
   for (const cookie of ["", "__Host-session=wrong"]) {
     assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
-    for (const path of ["/add", "/remove/1", "/take", "/subscribe", "/timezone", "/language"])
+    for (const path of ["/save", "/delete", "/take", "/subscribe", "/timezone", "/language"])
       assert.equal((await call(path, { body: "x", cookie })).status, 401);
   }
   const bad = await signIn("nope");
@@ -96,11 +96,12 @@ test("due doses push until one photo covers all of them", async () => {
   assert.ok(await crypto.subtle.verify(alg, key, raw(signature), Buffer.from(`${head}.${claims}`)));
 
   assert.match(await (await call("/", { cookie })).text(), /&#60;b&#62;A/);
-  assert.equal((await call("/remove/1", { body: "", cookie })).status, 409);
+  for (const [path, old] of [["/delete", "C"], ["/save", "C"]])
+    assert.equal((await call(path, { body: new URLSearchParams({ old, name: "C", time: "03:00" }), cookie })).status, 409);
   const day = now.slice(0, 10), take = async body => (await call("/take", { body, cookie })).status;
   assert.equal(await take("1/2020-01-01"), 409);
   assert.equal(await take(`1/${day}`), 200);
-  assert.equal((await call("/remove/2", { body: "", cookie })).status, 409);
+  assert.equal((await call("/delete", { body: new URLSearchParams({ old: "C" }), cookie })).status, 409);
   sqlite.exec("DELETE FROM doses");
   assert.equal(await take(`1/${day},2/${day}`), 200);
   await worker.scheduled({}, env);
@@ -112,11 +113,29 @@ test("due doses push until one photo covers all of them", async () => {
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM subs").get().n, 0);
 });
 
-test("adding checks its input", async () => {
+test("medications can be added, edited and deleted", async () => {
   const { sqlite, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
-  const add = async (name, time) => (await call("/add", { cookie, body: new URLSearchParams({ name, time }) })).status;
-  assert.deepEqual([await add("B", "99:99"), await add(" ", "09:30"), await add("B", "09:30")], [400, 400, 303]);
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM meds").get().n, 1);
+  const post = async (path, old, name, ...times) =>
+    (await call(path, { cookie, body: new URLSearchParams([["old", old], ["name", name], ...times.map(t => ["time", t])]) })).status;
+  const rows = () => sqlite.prepare("SELECT id, name, time FROM meds WHERE active ORDER BY id").all().map(r => `${r.id} ${r.name} ${r.time}`);
+  // Times just after now, so nothing here is due while the test runs.
+  const soon = [1, 2, 3, 4].map(h => localNow("America/New_York", new Date(Date.now() + h * 3_600_000)).toISOString().slice(11, 16));
+  assert.deepEqual([await post("/save", "", "B", "99:99"), await post("/save", "", " ", soon[0]), await post("/save", "", "B")], [400, 400, 400]);
+  assert.equal(await post("/save", "", "B", soon[0], soon[1], soon[1]), 200);
+  assert.equal(rows().length, 2);
+  assert.equal(await post("/save", "", "B", soon[2]), 409);
+  assert.equal(await post("/save", "gone", "X", soon[2]), 409);
+
+  const kept = sqlite.prepare("SELECT id FROM meds WHERE time = ?").get(soon[0]).id;
+  assert.equal(await post("/save", "B", "Better", soon[0], soon[2], soon[3]), 200);
+  assert.equal(rows().length, 3);
+  assert.ok(rows().includes(`${kept} Better ${soon[0]}`));
+  assert.ok(rows().every(r => r.includes("Better") && !r.includes(soon[1])));
+  assert.deepEqual(sqlite.prepare("SELECT count(*) AS n FROM meds").get().n, 3, "the moved dose reused its row");
+  assert.equal(await post("/save", "Better", "Better", soon[0]), 200);
+  assert.deepEqual(rows(), [`${kept} Better ${soon[0]}`]);
+  assert.equal(await post("/delete", "Better"), 200);
+  assert.deepEqual(rows(), []);
 });
 
 test("Chinese mode uses the Chinese name when there is one", async () => {

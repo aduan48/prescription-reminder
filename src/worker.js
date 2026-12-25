@@ -45,24 +45,40 @@ async function login(request, env, session) {
 }
 
 async function post(request, env, path, origin) {
-  const db = env.DB, [action, id] = path.slice(1).split("/");
-  if (action === "add") {
-    const form = await request.formData();
-    const name = String(form.get("name") ?? "").trim(), time = String(form.get("time") ?? "");
-    if (!name || name.length > 100 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return text("Enter a name and a time", 400);
-    const { now } = await load(db);
-    // Whole minute, so a dose set for the current minute still fires today.
-    await db.prepare("INSERT INTO meds (name, time, created) VALUES (?, ?, ?)")
-      .bind(name, time, now.toISOString().slice(0, 16)).run();
-    return home();
-  }
-  if (action === "remove" || action === "take") {
-    const { meds, taken, now } = await load(db), doses = dueDoses(meds, taken, now);
-    if (action === "remove") {
-      if (doses.some(d => String(d.med.id) === id)) return text("Take the photo first", 409);
-      await db.prepare("UPDATE meds SET active = 0 WHERE id = ?").bind(id ?? "").run();
-      return home();
+  const db = env.DB, action = path.slice(1);
+  if (action === "save" || action === "delete") {
+    const form = await request.formData(), field = name => String(form.get(name) ?? "").trim();
+    const { meds, taken, now } = await load(db);
+    // A medication is every row with the same name, one row per time of day.
+    const old = field("old"), group = meds.filter(m => m.name === old);
+    if (!group.length && (old || action === "delete")) return text("This changed. Reopen the app. 内容已更改，请重新打开。", 409);
+    if (dueDoses(group, taken, now).length) return text("Take the photo first. 请先拍照。", 409);
+    const drop = med => db.prepare("UPDATE meds SET active = 0 WHERE id = ?").bind(med.id);
+    if (action === "delete") {
+      await db.batch(group.map(drop));
+      return text("Saved");
     }
+    const name = field("name"), zh = field("zh"), times = [...new Set(form.getAll("time"))].sort();
+    if (!name || name.length > 100 || zh.length > 100 || !times.length || times.length > 24
+      || !times.every(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)))
+      return text("Enter a name and at least one time. 请填写药名和至少一个时间。", 400);
+    if (name !== old && meds.some(m => m.name === name))
+      return text("Already on your list. Edit that one. 已在列表中，请直接编辑。", 409);
+    // Reuse rows whose time went away, so a moved dose keeps its history.
+    const spare = group.filter(m => !times.includes(m.time)), added = times.filter(time => !group.some(m => m.time === time));
+    await db.batch([
+      ...group.map(m => db.prepare("UPDATE meds SET name = ?, zh = ? WHERE id = ?").bind(name, zh || null, m.id)),
+      ...added.map((time, i) => spare[i]
+        ? db.prepare("UPDATE meds SET time = ? WHERE id = ?").bind(time, spare[i].id)
+        // Whole minute, so a dose set for the current minute still fires today.
+        : db.prepare("INSERT INTO meds (name, zh, time, created) VALUES (?, ?, ?, ?)")
+          .bind(name, zh || null, time, now.toISOString().slice(0, 16))),
+      ...spare.slice(added.length).map(drop),
+    ]);
+    return text("Saved");
+  }
+  if (action === "take") {
+    const { meds, taken, now } = await load(db), doses = dueDoses(meds, taken, now);
     // Only what the page listed, so a dose that came due since then still nags.
     const listed = (await request.text()).split(","), done = doses.filter(d => listed.includes(`${d.med.id}/${d.day}`));
     if (!done.length) return text("Nothing here is due", 409);

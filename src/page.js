@@ -5,14 +5,14 @@ const MARKS = { taken: "✓", none: "·", later: "·", due: "!", missed: "✗" }
 const TEXT = {
   en: {
     takeAll: "Take all of these", photo: "Take photo", done: "Nothing due", next: "Next", notify: "Turn on notifications",
-    history: "Last 7 days", meds: "My medications", name: "Name and dose", time: "Time", add: "Add", close: "Close",
-    remove: "Remove", viewPhoto: "taken, view photo", other: "中文", otherLang: "zh",
+    history: "Last 7 days", meds: "My medications", name: "Name", zhName: "Chinese name (optional)", time: "Time", addTime: "+ Add a time",
+    addMed: "+ Add medication", edit: "Edit", save: "Save", close: "Close", remove: "Delete", viewPhoto: "taken, view photo", other: "中文", otherLang: "zh",
     status: { taken: "taken", none: "none", later: "later", due: "due", missed: "missed" },
   },
   zh: {
     takeAll: "请使用以下全部药物", photo: "拍照", done: "现在没有要用的药", next: "下次", notify: "开启通知",
-    history: "最近 7 天", meds: "我的药物", name: "药名和剂量", time: "时间", add: "添加", close: "关闭",
-    remove: "删除", viewPhoto: "已用药，查看照片", other: "English", otherLang: "en",
+    history: "最近 7 天", meds: "我的药物", name: "药名", zhName: "中文名（可不填）", time: "时间", addTime: "+ 添加时间",
+    addMed: "+ 添加药物", edit: "编辑", save: "保存", close: "关闭", remove: "删除", viewPhoto: "已用药，查看照片", other: "English", otherLang: "en",
     status: { taken: "已用药", none: "无", later: "未到时间", due: "该用药了", missed: "漏用" },
   },
 };
@@ -33,7 +33,7 @@ export const loginPage = (error = "") => layout(`<h1>Meds 用药提醒</h1>
 export function homePage({ meds, taken, now, tz, lang, publicKey }) {
   const t = TEXT[lang], nameOf = med => escape(lang === "zh" && med.zh || med.name);
   const list = items => `<ul>${items.map(med => `<li>${nameOf(med)}</li>`).join("")}</ul>`;
-  const doses = dueDoses(meds, taken, now), dueIds = new Set(doses.map(d => d.med.id));
+  const doses = dueDoses(meds, taken, now);
   const slots = Object.entries(Object.groupBy(meds, med => med.time));
 
   const clock = now.toISOString().slice(11, 16), next = slots.find(([time]) => time > clock) ?? slots[0];
@@ -54,12 +54,21 @@ export function homePage({ meds, taken, now, tz, lang, publicKey }) {
       : `<span class="${s}" role="img" aria-label="${t.status[s]}">${MARKS[s]}</span>`}</td>`;
   }).join("")}</tr>`).join("");
 
-  const manage = Object.values(Object.groupBy(meds, med => med.name)).map(group => `<p>${nameOf(group[0])}</p>
-<div class="times">${group.map(med => {
-    const label = `${t.remove} ${nameOf(med)} ${med.time}`;
-    return `<form method="post" action="/remove/${med.id}" data-confirm="${label}?">
-<button aria-label="${label}" ${dueIds.has(med.id) ? "disabled" : ""}>${med.time} ✕</button></form>`;
-  }).join("")}</div>`).join("");
+  const editor = group => {
+    const old = escape(group[0]?.name ?? ""), zh = escape(group[0]?.zh ?? "");
+    return `<form class="editor"><input type="hidden" name="old" value="${old}">
+<label>${t.name}<input name="name" value="${old}" maxlength="100" autocomplete="off" required></label>
+<label>${t.zhName}<input name="zh" value="${zh}" maxlength="100" autocomplete="off"></label>
+<fieldset><legend>${t.time}</legend>${(group.length ? group : [{ time: "" }]).map(med => `<div class="time">
+<input type="time" name="time" value="${med.time}" aria-label="${t.time}" required>
+<button type="button" data-drop aria-label="${t.remove} ${t.time}">✕</button></div>`).join("")}
+<button type="button" data-more>${t.addTime}</button></fieldset>
+<p role="alert"></p><button class="main">${t.save}</button>${old && `
+<button type="button" class="delete" data-delete="${t.remove} ${nameOf(group[0])}?">${t.remove}</button>`}</form>`;
+  };
+  const manage = Object.values(Object.groupBy(meds, med => med.name)).map(group => `<details class="med">
+<summary><span>${nameOf(group[0])}<small>${group.map(med => med.time).join(" · ")}</small></span><b>${t.edit}</b></summary>
+${editor(group)}</details>`).join("");
 
   return layout(`<form class="lang" method="post" action="/language"><button name="lang" value="${t.otherLang}">${t.other}</button></form>
 <div id="msg" role="status"></div>
@@ -68,9 +77,7 @@ ${top}
 <details><summary>${t.history}</summary>
 <table><tr><td></td>${days.map(day => `<th scope="col">${weekday(day)}</th>`).join("")}</tr>${history}</table></details>
 <details><summary>${t.meds}</summary>${manage}
-<form class="add" method="post" action="/add">
-<input name="name" aria-label="${t.name}" placeholder="${t.name}" maxlength="100" required>
-<input name="time" type="time" aria-label="${t.time}" required><button>${t.add}</button></form></details>
+<details class="med new"><summary>${t.addMed}</summary>${editor([])}</details></details>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 <dialog><img alt=""><form method="dialog"><button class="main">${t.close}</button></form></dialog>
 <script src="/app.js"></script>`, lang, `data-tz="${escape(tz)}" data-key="${publicKey}"`);

@@ -10,7 +10,7 @@ body { font: 20px ui-rounded, system-ui; color: var(--text); max-width: 28rem; m
 h1 { font-size: 1.8rem; margin: 1rem 0; color: var(--accent) }
 button, input { font: inherit; color: inherit; padding: .75rem 1rem; border-radius: 1rem; border: 1px solid var(--line); background: var(--card); box-sizing: border-box }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
-.main, .add button { background: var(--green); color: #fff; border: 0; font-weight: 600 }
+.main { background: var(--green); color: #fff; border: 0; font-weight: 600 }
 .main { width: 100%; margin-top: .75rem }
 .login input { width: 100% }
 .lang { text-align: right }
@@ -36,11 +36,19 @@ td button, td span { display: block; width: 2rem; height: 2rem; line-height: 2re
 td button { background: var(--green); color: #fff; font-weight: 700 }
 td .due { background: var(--soft); color: var(--accent); font-weight: 700 }
 td .missed { color: var(--missed) }
-.times, .add { display: flex; flex-wrap: wrap; gap: .5rem }
-.times button { background: var(--soft); border: 0; padding: .5rem .9rem }
-.times button:disabled { opacity: .5 }
-.add { margin-top: 1.75rem; border-top: 1px solid var(--line); padding-top: 1.25rem }
-.add [name=name] { flex: 1 1 100% }
-.add [type=time] { flex: 1 }
+.med { margin: 0; padding: .4rem 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 }
+.med summary { display: flex; justify-content: space-between; align-items: center; gap: 1rem; font-weight: 400 }
+.med summary::-webkit-details-marker { display: none }
+.med summary b, [data-more] { background: var(--soft); color: var(--accent); border: 0; border-radius: 2rem; padding: .4rem 1rem; font-weight: 600 }
+.new summary { justify-content: center; margin-top: .75rem; border-radius: 1rem; background: var(--green); color: #fff; font-weight: 600 }
+small { display: block; opacity: .75; margin-top: .2rem }
+.editor label { display: block; margin: .75rem 0 }
+.editor label input { display: block; width: 100%; margin-top: .3rem }
+fieldset { border: 0; padding: 0; margin: 0 }
+.time { display: flex; gap: .5rem; margin: .4rem 0 }
+.time input { flex: 1; min-width: 0; font-size: 1.3rem }
+.time button { border: 0; background: none; color: var(--missed) }
+[role=alert] { color: var(--missed) }
+.delete { width: 100%; margin-top: .5rem; border: 0; background: none; color: var(--missed) }
 dialog { border: 0; border-radius: 1.25rem; padding: 1rem; background: var(--card); color: inherit }
 dialog img { display: block; max-width: 100%; border-radius: .75rem }

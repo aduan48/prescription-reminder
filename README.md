@@ -16,7 +16,7 @@ Runs on Cloudflare's free plan.
 ## Good to know
 
 - Alerts come every minute for 15 minutes, then every 5. After 4 hours the dose is marked missed.
-- For several doses a day, add the medication once per time.
+- Add or edit medications and their times under "My medications". You cannot change one while it is due.
 - Silent mode and Focus can mute the alerts.
 - Cloudflare stores the medication list and dose history. Photos stay on the phone that took them,
   so deleting the Home Screen app deletes the photos.

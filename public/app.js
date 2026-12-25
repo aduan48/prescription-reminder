@@ -58,7 +58,22 @@ document.querySelectorAll("[data-photo]").forEach(b => b.onclick = async () => {
 });
 dialog.onclose = () => URL.revokeObjectURL($("dialog img").src);
 
-document.querySelectorAll("[data-confirm]").forEach(f => f.onsubmit = () => confirm(f.dataset.confirm));
+document.querySelectorAll(".editor").forEach(form => {
+  const submit = async path => {
+    try { await send(path, new FormData(form)); location.reload(); }
+    catch (e) { form.querySelector("[role=alert]").textContent = e.message; }
+  };
+  form.onsubmit = event => { event.preventDefault(); submit("/save"); };
+  form.onclick = ({ target: button }) => {
+    const rows = form.querySelectorAll(".time");
+    if ("more" in button.dataset) {
+      const row = rows[rows.length - 1].cloneNode(true);
+      row.querySelector("input").value = "";
+      rows[rows.length - 1].after(row);
+    } else if ("drop" in button.dataset && rows.length > 1) button.closest(".time").remove();
+    else if (button.dataset.delete && confirm(button.dataset.delete)) submit("/delete");
+  };
+});
 
 async function setUpNotifications() {
   if (!("serviceWorker" in navigator)) return;
@@ -89,5 +104,5 @@ if (tz !== document.body.dataset.tz)
   send("/timezone", tz).then(() => location.reload(), e => msg.textContent = T.notSaved + e.message);
 
 setInterval(() => {
-  if (!busy && !dialog.open && !$("details[open]") && !$("[name=name]").value && document.activeElement.tagName !== "INPUT") location.reload();
+  if (!busy && !dialog.open && !$("details[open]")) location.reload();
 }, 30000);
