@@ -13,18 +13,17 @@ button, input { font: inherit; color: inherit; padding: .75rem 1rem; border-radi
 .main { background: var(--green); color: #fff; border: 0; font-weight: 600 }
 .main { width: 100%; margin-top: .75rem }
 .login input { width: 100% }
-.lang { text-align: right }
+main { position: relative }
+.lang { position: absolute; top: .6rem; right: .6rem; z-index: 1 }
 .lang button { padding: .4rem 1rem; border: 0; border-radius: 2rem; background: var(--soft); color: var(--accent); font-weight: 600 }
 ul, details { background: var(--card); border: 1px solid var(--line); border-radius: 1.25rem }
 ul { list-style: none; margin: 1rem 0; padding: .25rem 1.1rem }
 li { padding: .8rem 0 .8rem .8rem; position: relative }
 li + li { border-top: 1px solid var(--line) }
 li::before { content: ""; position: absolute; left: -.3rem; top: 1.35rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent) }
-.photo { width: 100%; min-height: 40vh; border: 0; border-radius: 1.75rem; background: linear-gradient(160deg, #2a8a72, #1a5c4c); color: #fff; font-size: 2.4rem; font-weight: 700; box-shadow: 0 10px 24px #1f6f5c55 }
+.photo { width: 100%; min-height: 34vh; border: 0; border-radius: 1.75rem; background: linear-gradient(160deg, #2a8a72, #1a5c4c); color: #fff; font-size: 2.4rem; font-weight: 700; box-shadow: 0 10px 24px #1f6f5c55 }
 .photo:active { transform: scale(.98) }
 .photo span { display: block; font-size: 5rem }
-.next { font-size: 1.4rem; margin: 0 }
-.next strong { color: var(--accent); font-size: 2.2rem; margin-left: .3rem }
 details { margin-top: 1rem; padding: .4rem 1.1rem }
 details[open] { padding-bottom: 1.1rem }
 summary { padding: .6rem 0; cursor: pointer; font-weight: 600 }
@@ -50,3 +49,39 @@ fieldset { border: 0; padding: 0; margin: 0 }
 .time button { border: 0; background: none; color: var(--missed) }
 [role=alert] { color: var(--missed) }
 .delete { width: 100%; margin-top: .5rem; border: 0; background: none; color: var(--missed) }
+
+.home { position: relative }
+.room { display: block; width: 100%; border-radius: 1.5rem }
+.bubble { position: absolute; top: .7rem; left: .7rem; max-width: 56%; padding: .5rem .9rem; border-radius: 1.1rem; background: var(--card) }
+.bubble::after { content: ""; position: absolute; left: 3.6rem; bottom: -.5rem; width: 1rem; height: 1rem; background: inherit; transform: rotate(45deg); border-radius: 0 0 .25rem }
+.bubble h1 { font-size: 1.2rem; line-height: 1.25; margin: 0 }
+.next { margin: 0; font-size: 1rem }
+.next strong { color: var(--accent); font-size: 1.35rem }
+.wall { fill: #d3ede2 } .floor { fill: #dcb083 } .skirting { fill: #fff } .glass { fill: #aee0fa }
+.boards { stroke: #c4935f; stroke-width: 2 } .frame { fill: none; stroke: #fff; stroke-width: 6 }
+.night .wall { fill: #57897c } .night .floor { fill: #a87e58 } .night .boards { stroke: #8d6744 } .night .glass { fill: #26365e }
+.night .day, .room:not(.night) .dark { display: none }
+
+.home:not(.due) .bottle, .smiling, .laugh, .hearts, .cheer { display: none }
+.yay :is(.smiling, .laugh, .hearts, .cheer) { display: block }
+.yay :is(.open, .smile, .calm) { display: none }
+.heart { fill: #ff7f93 }
+.cat, .cat *, .bottle, .heart { transform-box: fill-box; transform-origin: 50% 100% }
+.tail { transform-origin: 0 100% }
+@media (prefers-reduced-motion: no-preference) {
+  .cat { animation: breathe 3.5s ease-in-out infinite }
+  .tail { animation: wag 2.4s ease-in-out infinite }
+  .open { transform-origin: 50% 50%; animation: blink 4.5s infinite }
+  .due .head { animation: tilt 3s ease-in-out infinite }
+  .due .bottle { animation: tilt .9s ease-in-out infinite }
+  .yay .cat { animation: jump .7s ease-in-out 8 }
+  .yay .tail { animation-duration: .5s }
+  .heart { animation: float 2s ease-out infinite }
+  .heart:nth-child(even) { animation-delay: .6s }
+}
+@keyframes breathe { 50% { transform: scaleY(1.025) } }
+@keyframes wag { 50% { transform: rotate(-12deg) } }
+@keyframes blink { 0%, 94%, 100% { transform: none } 97% { transform: scaleY(.1) } }
+@keyframes tilt { 0%, 100% { transform: rotate(-4deg) } 50% { transform: rotate(5deg) } }
+@keyframes jump { 0%, 100% { transform: scale(1.05, .94) } 45% { transform: translateY(-22px) scale(.98, 1.04) } }
+@keyframes float { from { transform: translateY(12px) scale(.5); opacity: 0 } 40% { opacity: 1 } to { transform: translateY(-34px); opacity: 0 } }

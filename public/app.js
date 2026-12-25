@@ -8,6 +8,10 @@ const T = document.documentElement.lang === "zh-CN" ? {
   icon: "For notifications on iPhone, open this from its Home Screen icon.",
   on: "Medication reminders are on", off: "Notifications are off: ",
 };
+// The cat celebrates once, on the first screen after a photo.
+if (sessionStorage.getItem("yay")) document.body.classList.add("yay");
+sessionStorage.removeItem("yay");
+
 let target, busy = false;
 
 async function send(path, body) {
@@ -26,6 +30,7 @@ cam.onchange = async () => {
   msg.textContent = T.saving;
   try {
     await send("/take", target);
+    sessionStorage.setItem("yay", "1");
     location.reload();
   } catch (e) { msg.textContent = T.notSaved + e.message; busy = false; }
 };

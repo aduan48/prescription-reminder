@@ -1,16 +1,17 @@
+import { room } from "./cat.js";
 import { dayOf, dueDoses, status } from "./schedule.js";
 
 const escape = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const MARKS = { taken: "✓", none: "·", later: "·", due: "!", missed: "✗" };
 const TEXT = {
   en: {
-    takeAll: "Take all of these", photo: "Take photo", done: "Nothing due", next: "Next", notify: "Turn on notifications",
+    takeAll: "Take all of these", photo: "Take photo", done: "Nothing due", yay: "Yay! Well done!", next: "Next", notify: "Turn on notifications",
     history: "Last 7 days", meds: "My medications", name: "Name", zhName: "Chinese name (optional)", time: "Time", addTime: "+ Add a time",
     addMed: "+ Add medication", edit: "Edit", save: "Save", remove: "Delete", other: "中文", otherLang: "zh",
     status: { taken: "taken", none: "none", later: "later", due: "due", missed: "missed" },
   },
   zh: {
-    takeAll: "请使用以下全部药物", photo: "拍照", done: "现在没有要用的药", next: "下次", notify: "开启通知",
+    takeAll: "请使用以下全部药物", photo: "拍照", done: "现在没有要用的药", yay: "太棒了！真乖！", next: "下次", notify: "开启通知",
     history: "最近 7 天", meds: "我的药物", name: "药名", zhName: "中文名（可不填）", time: "时间", addTime: "+ 添加时间",
     addMed: "+ 添加药物", edit: "编辑", save: "保存", remove: "删除", other: "English", otherLang: "en",
     status: { taken: "已用药", none: "无", later: "未到时间", due: "该用药了", missed: "漏用" },
@@ -38,9 +39,12 @@ export function homePage({ meds, taken, now, tz, lang, publicKey }) {
 
   const clock = now.toISOString().slice(11, 16), next = slots.find(([time]) => time > clock) ?? slots[0];
   const top = doses.length
-    ? `<h1>${t.takeAll}</h1>${list(doses.map(d => d.med))}
+    ? `${list(doses.map(d => d.med))}
 <button class="photo" data-doses="${doses.map(d => `${d.med.id}/${d.day}`)}"><span aria-hidden="true">📷</span>${t.photo}</button>`
-    : `<h1>${t.done}</h1>${next ? `<p class="next">${t.next} <strong>${next[0]}</strong></p>${list(next[1])}` : ""}`;
+    : next ? list(next[1]) : "";
+  const hour = now.getUTCHours(), home = `<section class="home ${doses.length ? "due" : ""}">${room(hour < 7 || hour >= 19)}
+<div class="bubble">${doses.length ? `<h1>${t.takeAll}</h1>` : `<h1 class="calm">${t.done}</h1><h1 class="cheer">${t.yay}</h1>
+${next ? `<p class="next">${t.next} <strong>${next[0]}</strong></p>` : ""}`}</div></section>`;
 
   // One row per time of day, since one photo covers everything due then. The worst status wins.
   const days = [6, 5, 4, 3, 2, 1, 0].map(ago => dayOf(now, ago));
@@ -69,6 +73,7 @@ export function homePage({ meds, taken, now, tz, lang, publicKey }) {
 ${editor(group)}</details>`).join("");
 
   return layout(`<form class="lang" method="post" action="/language"><button name="lang" value="${t.otherLang}">${t.other}</button></form>
+${home}
 <div id="msg" role="status"></div>
 <button id="notify" class="main" hidden>${t.notify}</button>
 ${top}
