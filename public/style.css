@@ -1,24 +1,46 @@
-:root { color-scheme: light dark }
-body { font: 20px system-ui; max-width: 28rem; margin: auto; padding: 1rem 1.25rem 3rem }
-h1 { font-size: 1.7rem; margin: 1rem 0 }
-button, input { font: inherit; padding: .75rem; border-radius: .6rem; border: 1px solid #8888; box-sizing: border-box }
-.main { width: 100%; margin-top: .75rem; background: CanvasText; color: Canvas }
+:root {
+  color-scheme: light dark;
+  --green: #1f6f5c; --accent: #1f6f5c; --soft: #dcefe8; --page: #f1f8f5; --card: #fff; --text: #17322b; --line: #cfe3db; --missed: #b3402e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --accent: #7fd1b9; --soft: #1e3d34; --page: #0f1a17; --card: #182722; --text: #e6f2ee; --line: #2c463e; --missed: #ff9c8a }
+}
+html { background: var(--page) }
+body { font: 20px ui-rounded, system-ui; color: var(--text); max-width: 28rem; margin: auto; padding: 1rem 1.25rem 3rem }
+h1 { font-size: 1.8rem; margin: 1rem 0; color: var(--accent) }
+button, input { font: inherit; color: inherit; padding: .75rem 1rem; border-radius: 1rem; border: 1px solid var(--line); background: var(--card); box-sizing: border-box }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.main, .add button { background: var(--green); color: #fff; border: 0; font-weight: 600 }
+.main { width: 100%; margin-top: .75rem }
 .login input { width: 100% }
 .lang { text-align: right }
-.lang button { padding: .5rem 1rem; background: none; color: inherit }
-ul { padding-left: 1.5rem; font-size: 1.15rem }
-li { margin: .6rem 0 }
-.photo { width: 100%; min-height: 42vh; border: 0; border-radius: 1.5rem; background: #1f6f5c; color: #fff; font-size: 2.4rem; font-weight: 700 }
+.lang button { padding: .4rem 1rem; border: 0; border-radius: 2rem; background: var(--soft); color: var(--accent); font-weight: 600 }
+ul, details { background: var(--card); border: 1px solid var(--line); border-radius: 1.25rem }
+ul { list-style: none; margin: 1rem 0; padding: .25rem 1.1rem }
+li { padding: .8rem 0 .8rem .8rem; position: relative }
+li + li { border-top: 1px solid var(--line) }
+li::before { content: ""; position: absolute; left: -.3rem; top: 1.35rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent) }
+.photo { width: 100%; min-height: 40vh; border: 0; border-radius: 1.75rem; background: linear-gradient(160deg, #2a8a72, #1a5c4c); color: #fff; font-size: 2.4rem; font-weight: 700; box-shadow: 0 10px 24px #1f6f5c55 }
+.photo:active { transform: scale(.98) }
 .photo span { display: block; font-size: 5rem }
-.next { font-size: 1.4rem }
-details { margin-top: 1.5rem; border-top: 1px solid #8885; padding-top: 1rem }
-summary { padding: .5rem 0; cursor: pointer }
-table { width: 100%; text-align: center; border-spacing: 0; font-size: 1rem }
-th { font-weight: 400; opacity: .75 }
-td button { border: 0; background: none; color: inherit; text-decoration: underline; padding: .6rem .3rem }
-td span { display: block; padding: .6rem 0 }
+.next { font-size: 1.4rem; margin: 0 }
+.next strong { color: var(--accent); font-size: 2.2rem; margin-left: .3rem }
+details { margin-top: 1rem; padding: .4rem 1.1rem }
+details[open] { padding-bottom: 1.1rem }
+summary { padding: .6rem 0; cursor: pointer; font-weight: 600 }
+summary::marker { color: var(--accent) }
+table { width: 100%; text-align: center; border-spacing: 0 .2rem; font-size: 1rem }
+th { font-weight: 400; opacity: .75; padding: 0 }
+td { padding: 0 }
+td button, td span { display: block; width: 2rem; height: 2rem; line-height: 2rem; margin: auto; padding: 0; border: 0; border-radius: 50% }
+td button { background: var(--green); color: #fff; font-weight: 700 }
+td .due { background: var(--soft); color: var(--accent); font-weight: 700 }
+td .missed { color: var(--missed) }
 .times, .add { display: flex; flex-wrap: wrap; gap: .5rem }
-.add { margin-top: 2rem }
+.times button { background: var(--soft); border: 0; padding: .5rem .9rem }
+.times button:disabled { opacity: .5 }
+.add { margin-top: 1.75rem; border-top: 1px solid var(--line); padding-top: 1.25rem }
 .add [name=name] { flex: 1 1 100% }
 .add [type=time] { flex: 1 }
-dialog img { display: block; max-width: 100% }
+dialog { border: 0; border-radius: 1.25rem; padding: 1rem; background: var(--card); color: inherit }
+dialog img { display: block; max-width: 100%; border-radius: .75rem }

@@ -51,7 +51,7 @@ export function homePage({ meds, taken, now, tz, lang, publicKey }) {
     const s = ["due", "missed", "later", "taken", "none"].find(x => all.includes(x));
     return `<td>${s === "taken"
       ? `<button data-photo="${group[all.indexOf("taken")].id}/${day}" aria-label="${t.viewPhoto}">✓</button>`
-      : `<span role="img" aria-label="${t.status[s]}">${MARKS[s]}</span>`}</td>`;
+      : `<span class="${s}" role="img" aria-label="${t.status[s]}">${MARKS[s]}</span>`}</td>`;
   }).join("")}</tr>`).join("");
 
   const manage = Object.values(Object.groupBy(meds, med => med.name)).map(group => `<p>${nameOf(group[0])}</p>
