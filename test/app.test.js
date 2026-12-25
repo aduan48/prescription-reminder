@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, test } from "node:test";
+import { dueDoses, localNow, shouldNag } from "../src/schedule.js";
+import worker from "../src/worker.js";
+
+const at = s => new Date(s + "Z");
+const med = (time, created = "2026-01-01T00:00") => ({ id: 1, name: "A", time, created });
+const days = (m, now, taken = []) => dueDoses([m], new Set(taken), at(now)).map(d => d.day);
+
+test("a dose is due for four hours, past midnight, and not before it was added", () => {
+  assert.deepEqual(days(med("08:00"), "2026-01-05T07:59"), []);
+  assert.deepEqual(days(med("08:00"), "2026-01-05T08:00"), ["2026-01-05"]);
+  assert.deepEqual(days(med("08:00"), "2026-01-05T12:00"), []);
+  assert.deepEqual(days(med("23:50"), "2026-01-06T00:30"), ["2026-01-05"]);
+  assert.deepEqual(days(med("08:00", "2026-01-05T09:00"), "2026-01-05T09:01"), []);
+  assert.deepEqual(days(med("08:00"), "2026-01-05T08:01", ["1/2026-01-05"]), []);
+});
+
+test("nags every minute, then every five", () => {
+  const nags = t => shouldNag(dueDoses([med("08:00")], new Set(), at("2026-01-05T" + t)), at("2026-01-05T" + t));
+  assert.deepEqual(["07:59", "08:01", "08:16", "08:20"].map(nags), [false, true, false, true]);
+});
+
+test("local time follows daylight saving", () => {
+  assert.equal(localNow("America/New_York", at("2026-01-05T13:00:00")).toISOString(), "2026-01-05T08:00:00.000Z");
+  assert.equal(localNow("America/New_York", at("2026-07-05T12:00:00")).toISOString(), "2026-07-05T08:00:00.000Z");
+});
+
+function setup() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  const prepare = (sql, args = []) => ({
+    bind: (...a) => prepare(sql, a),
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => sqlite.prepare(sql).run(...args),
+    first: async column => sqlite.prepare(sql).get(...args)?.[column] ?? null,
+  });
+  let allowed = true;
+  const env = { DB: { prepare }, PASSWORD: "test-password", LOGIN_LIMIT: { limit: async () => ({ success: allowed }) } };
+  const call = (path, { body, cookie = "" } = {}) => worker.fetch(new Request("https://meds.example" + path,
+    { method: body === undefined ? "GET" : "POST", body, headers: { Cookie: cookie } }), env);
+  const signIn = async password => call("/login", { body: new URLSearchParams({ password }) });
+  return { sqlite, env, call, signIn, block: () => allowed = false };
+}
+const cookieOf = res => res.headers.get("Set-Cookie").split(";")[0];
+
+test("nothing is visible or changeable without signing in", async () => {
+  const { sqlite, env, call, signIn, block } = setup();
+  sqlite.exec("INSERT INTO meds VALUES (1, 'Secret drug', '08:00', '2026-01-01T00:00', 1)");
+  for (const cookie of ["", "__Host-session=wrong"]) {
+    assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
+    for (const path of ["/add", "/remove/1", "/take/1/2026-01-01", "/subscribe", "/timezone"])
+      assert.equal((await call(path, { body: "x", cookie })).status, 401);
+  }
+  const bad = await signIn("nope");
+  assert.equal(bad.status, 401);
+  assert.equal(bad.headers.get("Set-Cookie"), null);
+
+  const good = await signIn("test-password"), cookie = cookieOf(good);
+  assert.match(good.headers.get("Set-Cookie"), /Max-Age=34560000; Path=\/; Secure; HttpOnly/);
+  assert.match(await (await call("/", { cookie })).text(), /Secret drug/);
+
+  env.PASSWORD = "changed-password";
+  assert.doesNotMatch(await (await call("/", { cookie })).text(), /Secret drug/);
+  block();
+  assert.equal((await signIn("changed-password")).status, 429);
+  env.PASSWORD = "";
+  assert.equal((await call("/")).status, 500);
+});
+
+const realFetch = globalThis.fetch;
+afterEach(() => globalThis.fetch = realFetch);
+
+test("a due dose pushes until it is taken", async () => {
+  const { sqlite, env, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
+  const now = localNow("America/New_York", new Date(Date.now() - 60_000)).toISOString();
+  sqlite.prepare("INSERT INTO meds VALUES (1, '<b>A', ?, '2026-01-01T00:00', 1)").run(now.slice(11, 16));
+  assert.equal((await call("/subscribe", { body: "http://insecure.example", cookie })).status, 400);
+  await call("/subscribe", { body: "https://push.example/abc", cookie });
+
+  const sent = [];
+  let status = 201;
+  globalThis.fetch = async (url, init) => { sent.push({ url, ...init }); return new Response(null, { status }); };
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body, undefined);
+  const [, jwt, k] = sent[0].headers.Authorization.match(/^vapid t=(.+), k=(.+)$/);
+  const [head, claims, signature] = jwt.split("."), raw = s => Buffer.from(s, "base64url");
+  assert.equal(JSON.parse(raw(claims)).aud, "https://push.example");
+  const alg = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", raw(k), alg, false, ["verify"]);
+  assert.ok(await crypto.subtle.verify(alg, key, raw(signature), Buffer.from(`${head}.${claims}`)));
+
+  assert.match(await (await call("/", { cookie })).text(), /&#60;b&#62;A/);
+  assert.equal((await call("/remove/1", { body: "", cookie })).status, 409);
+  assert.equal((await call("/take/1/2020-01-01", { body: "", cookie })).status, 409);
+  assert.equal((await call(`/take/1/${now.slice(0, 10)}`, { body: "", cookie })).status, 200);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 1);
+
+  sqlite.exec("DELETE FROM doses");
+  status = 410;
+  await worker.scheduled({}, env);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM subs").get().n, 0);
+});
+
+test("adding checks its input", async () => {
+  const { sqlite, call, signIn } = setup(), cookie = cookieOf(await signIn("test-password"));
+  const add = async (name, time) => (await call("/add", { cookie, body: new URLSearchParams({ name, time }) })).status;
+  assert.deepEqual([await add("B", "99:99"), await add(" ", "09:30"), await add("B", "09:30")], [400, 400, 303]);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM meds").get().n, 1);
+});

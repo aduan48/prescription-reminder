@@ -1,16 +1,25 @@
 # Medication reminders
 
-Your Mac runs the app; your phone gets the alerts. Needs only Python 3.
+A private web app for one person. It sends notifications until you take a photo of each dose.
+Runs on Cloudflare's free plan.
 
-1. On the Mac: `caffeinate -is python3 app.py`. Allow incoming connections if macOS asks.
-2. On the phone: install the free **ntfy** app and subscribe to the topic printed in the terminal.
-3. Tap the "Medication reminders are on" notification to open the app (phone and Mac on the same Wi-Fi).
+## Set up
 
-At each dose time you are alerted every minute for 15 minutes, then every 5, until you take a photo.
-After 4 hours the dose is marked missed. For several doses a day, add the medication once per time.
+1. `npm install`
+2. `npx wrangler login`
+3. `npx wrangler d1 create prescription-reminder`, then add the `database_id` it prints to `wrangler.jsonc`
+4. `npx wrangler secret put PASSWORD` (at least 8 characters, longer is better)
+5. `npm run deploy`
+6. On the iPhone (iOS 16.4 or later), open the link in Safari, then Share > Add to Home Screen.
+   Open it from that icon, sign in, and tap "Turn on notifications".
 
-- The Mac must stay awake with the lid open, or no reminders are sent.
-- Alerts pass through the public ntfy.sh. They contain the app's local link, never medication names.
-- Medications and photos stay in `meds.db` on the Mac. Back up that file to keep your history.
+## Good to know
 
-Test: `python3 test_app.py`
+- Alerts come every minute for 15 minutes, then every 5. After 4 hours the dose is marked missed.
+- For several doses a day, add the medication once per time.
+- Silent mode and Focus can mute the alerts.
+- Cloudflare stores the medication list and dose history. Photos stay on the phone that took them,
+  so deleting the Home Screen app deletes the photos.
+- Changing the password signs every device out.
+
+Test: `npm test`. Run locally: `npm run dev`, with `PASSWORD=...` in `.dev.vars`.
