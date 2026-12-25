@@ -24,3 +24,11 @@ Runs on Cloudflare's free plan.
 - Changing the password signs every device out.
 
 Test: `npm test`. Run locally: `npm run dev`, with `PASSWORD=...` in `.dev.vars`.
+
+## Automatic deploys
+
+GitHub Actions tests every push and pull request, and deploys `main` when the tests pass. To turn deploys on:
+
+1. In Cloudflare, create an API token from the "Edit Cloudflare Workers" template and add the permission Account > D1 > Edit.
+2. `gh secret set CLOUDFLARE_API_TOKEN` and paste the token.
+3. `gh variable set CLOUDFLARE_ACCOUNT_ID` and paste the account ID.
