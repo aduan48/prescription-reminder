@@ -102,13 +102,14 @@ test("due doses push until one photo covers all of them", async () => {
   assert.ok(await crypto.subtle.verify(alg, key, raw(signature), Buffer.from(`${head}.${claims}`)));
 
   assert.match(await (await call("/", { cookie })).text(), /&#60;b&#62;A/);
-  for (const [path, old] of [["/delete", "C"], ["/save", "C"]])
-    assert.equal((await call(path, { body: new URLSearchParams({ old, name: "C", time: "03:00" }), cookie })).status, 409);
+  assert.equal((await call("/save", { body: new URLSearchParams({ old: "C", name: "C", time: "03:00" }), cookie })).status, 409);
   const day = now.slice(0, 10), take = async body => (await call("/take", { body, cookie })).status;
   assert.equal(await take("1/2020-01-01"), 409);
   assert.equal(await take(`1/${day}`), 200);
-  assert.equal((await call("/delete", { body: new URLSearchParams({ old: "C" }), cookie })).status, 409);
-  sqlite.exec("DELETE FROM doses");
+  assert.equal((await call("/delete", { body: new URLSearchParams({ old: "C" }), cookie })).status, 200);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 4, "deleting a due medication stops its alerts");
+  sqlite.exec("DELETE FROM doses; UPDATE meds SET active = 1");
   const post = async (path, body) => (await call(path, { body, cookie })).status;
   assert.equal(await take(`1/${day},2/${day}`), 409, "each drop must be ticked first");
   assert.equal(await post("/use", "9/2020-01-01"), 409);

@@ -54,12 +54,12 @@ async function post(request, env, path, origin) {
     // A medication is every row with the same name, one row per time of day.
     const old = field("old"), group = meds.filter(m => m.name === old);
     if (!group.length && (old || action === "delete")) return text("This changed. Reopen the app. 内容已更改，请重新打开。", 409);
-    if (dueDoses(group, taken, now).length) return text("Take the photo first. 请先拍照。", 409);
     const drop = med => db.prepare("UPDATE meds SET active = 0 WHERE id = ?").bind(med.id);
     if (action === "delete") {
       await db.batch(group.map(drop));
       return text("Saved");
     }
+    if (dueDoses(group, taken, now).length) return text("Take the photo first. 请先拍照。", 409);
     const name = field("name"), zh = field("zh"), times = [...new Set(form.getAll("time"))].sort();
     if (!name || name.length > 100 || zh.length > 100 || !times.length || times.length > 24
       || !times.every(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)))
